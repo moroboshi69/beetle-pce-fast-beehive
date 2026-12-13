@@ -29,6 +29,21 @@ bool cdstream_open(cdstream *out, const char *path)
    return out->fp != NULL;
 }
 
+bool cdstream_open_slice(cdstream *out, const char *path, int64_t base, int64_t size)
+{
+   if (base < 0 || size <= 0 || !cdstream_open(out, path))
+      return false;
+   if (filestream_get_size(out->fp) < base + size)
+   {
+      cdstream_close(out);
+      return false;
+   }
+   out->slice_base = base;
+   out->slice_size = size;
+   filestream_seek(out->fp, base, RETRO_VFS_SEEK_POSITION_START);
+   return true;
+}
+
 bool cdstream_open_write(cdstream *out, const char *path)
 {
    memset(out, 0, sizeof(*out));

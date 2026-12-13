@@ -47,6 +47,11 @@ extern "C" {
  *     isn't doing tens of thousands of tiny filesystem reads.
  *     Memory-backed streams are read-only; write ops are no-ops.
  *
+ * A file-backed stream can also be a slice of its file (slice_size > 0):
+ * bytes slice_base .. slice_base + slice_size, which then read, seek,
+ * tell and size as if they were the whole file.  Beehive (.hive) packs
+ * keep each CD audio track as a slice of the pack.
+ *
  * The two backends are mutually exclusive: exactly one of (fp, buf)
  * is non-NULL on an open stream; both are NULL on a closed/zeroed
  * stream.  Operations branch once on `fp != NULL`.
@@ -60,6 +65,8 @@ typedef struct cdstream
    uint8_t *buf;    /* memory-backed: owned buffer, freed on close */
    uint64_t size;   /* memory-backed: buffer size in bytes */
    int64_t  pos;    /* memory-backed: current read position */
+   int64_t  slice_base;  /* file-backed slice: where it starts in the file */
+   int64_t  slice_size;  /* file-backed slice: its length; 0 = whole file */
 } cdstream;
 
 /* Open `path` as a file-backed read stream.  Returns true on success;
@@ -71,6 +78,10 @@ bool cdstream_open(cdstream *out, const char *path);
  * FileStream(path, MODE_WRITE / MODE_WRITE_INPLACE).  Returns true
  * on success; on failure `out` is zeroed and false is returned. */
 bool cdstream_open_write(cdstream *out, const char *path);
+
+/* Open bytes base .. base + size of `path` as a file-backed read
+ * stream of their own (size > 0).  Returns true on success. */
+bool cdstream_open_slice(cdstream *out, const char *path, int64_t base, int64_t size);
 
 /* Open `path` and slurp its entire contents into RAM as a
  * memory-backed read stream.  Returns true on success; on failure
@@ -84,7 +95,16 @@ static INLINE uint64_t cdstream_read(cdstream *s, void *data, uint64_t count)
 {
    if (s->fp)
    {
-      int64_t got = filestream_read(s->fp, data, (int64_t)count);
+      int64_t got;
+      if (s->slice_size > 0)
+      {
+         int64_t at = filestream_tell(s->fp) - s->slice_base;
+         if (at < 0 || at >= s->slice_size)
+            return 0;
+         if ((int64_t)count > s->slice_size - at)
+            count = (uint64_t)(s->slice_size - at);
+      }
+      got = filestream_read(s->fp, data, (int64_t)count);
       /* filestream_read returns -1 on error.  Don't wrap a negative
        * up to UINT64_MAX - return 0 so callers comparing against the
        * requested count behave sanely. */
@@ -127,6 +147,16 @@ static INLINE void cdstream_seek(cdstream *s, int64_t offset, int whence)
    if (s->fp)
    {
       int seek_position = RETRO_VFS_SEEK_POSITION_START;
+      if (s->slice_size > 0)
+      {
+         if (whence == SEEK_SET)
+            offset += s->slice_base;
+         else if (whence == SEEK_END)
+         {
+            offset += s->slice_base + s->slice_size;
+            whence = SEEK_SET;
+         }
+      }
       switch (whence)
       {
          case SEEK_SET: seek_position = RETRO_VFS_SEEK_POSITION_START;   break;
@@ -161,7 +191,7 @@ static INLINE uint64_t cdstream_tell(cdstream *s)
       int64_t pos = filestream_tell(s->fp);
       if (pos < 0)
          return (uint64_t)-1;
-      return (uint64_t)pos;
+      return (uint64_t)(pos - s->slice_base);
    }
    if (s->buf)
       return (uint64_t)s->pos;
@@ -172,7 +202,7 @@ static INLINE uint64_t cdstream_size(cdstream *s)
 {
    if (s->fp)
    {
-      int64_t sz = filestream_get_size(s->fp);
+      int64_t sz = s->slice_size > 0 ? s->slice_size : filestream_get_size(s->fp);
       if (sz < 0)
          return (uint64_t)-1;
       return (uint64_t)sz;
@@ -198,6 +228,8 @@ static INLINE void cdstream_close(cdstream *s)
       s->buf  = NULL;
    }
    s->size = 0;
+   s->slice_base = 0;
+   s->slice_size = 0;
    s->pos  = 0;
 }
 

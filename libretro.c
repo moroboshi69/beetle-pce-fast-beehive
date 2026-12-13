@@ -35,9 +35,9 @@
 char retro_base_directory[4096];
 
 #define MEDNAFEN_CORE_NAME_MODULE "pce_fast"
-#define MEDNAFEN_CORE_NAME "Beetle PCE Fast"
+#define MEDNAFEN_CORE_NAME "Beetle PCE Fast Beehive"
 #define MEDNAFEN_CORE_VERSION "v1.31.0.0"
-#define MEDNAFEN_CORE_EXTENSIONS "pce|cue|ccd|chd|toc|m3u"
+#define MEDNAFEN_CORE_EXTENSIONS "pce|cue|ccd|chd|toc|m3u|hive"
 #define MEDNAFEN_CORE_TIMING_FPS 59.82
 #define MEDNAFEN_CORE_GEOMETRY_BASE_W 256
 #define MEDNAFEN_CORE_GEOMETRY_BASE_H 243
@@ -1623,6 +1623,7 @@ static bool MDFNI_LoadGame(const char *path, const char *ext,
       (!strcasecmp(ext, "cue") ||
        !strcasecmp(ext, "ccd") ||
        !strcasecmp(ext, "chd") ||
+       !strcasecmp(ext, "hive") ||
        !strcasecmp(ext, "toc") ||
        !strcasecmp(ext, "m3u")))
       return MDFNI_LoadCD(path, ext);

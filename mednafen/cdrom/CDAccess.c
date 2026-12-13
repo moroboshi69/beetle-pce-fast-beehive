@@ -28,6 +28,9 @@ CDAccess *CDAccess_CCD_New  (const char *path, bool image_memcache);
 #ifdef HAVE_CHD
 CDAccess *CDAccess_CHD_New  (const char *path, bool image_memcache);
 #endif
+#ifdef HAVE_BEEHIVE
+CDAccess *CDAccess_Hive_New (const char *path, bool image_memcache);
+#endif
 
 /* Case-insensitive match of the path's 3-char extension against a
  * lowercase literal. Avoids strcasecmp (<strings.h> is POSIX-only and
@@ -60,6 +63,15 @@ CDAccess *CDAccess_Open(const char *path, bool image_memcache)
 #ifdef HAVE_CHD
    if (has_ext(path, "chd"))
       return CDAccess_CHD_New(path, image_memcache);
+#endif
+#ifdef HAVE_BEEHIVE
+   {
+      /* "hive" is four letters: has_ext only matches three. */
+      size_t n = strlen(path);
+      if (n >= 5 && path[n - 5] == '.' && (path[n - 4] | 0x20) == 'h' && (path[n - 3] | 0x20) == 'i' &&
+          (path[n - 2] | 0x20) == 'v' && (path[n - 1] | 0x20) == 'e')
+         return CDAccess_Hive_New(path, image_memcache);
+   }
 #endif
    return CDAccess_Image_New(path, image_memcache);
 }

@@ -55,7 +55,7 @@ prefix := /usr
 libdir := $(prefix)/lib
 
 LIBRETRO_INSTALL_DIR := libretro
-TARGET_NAME := mednafen_pce_fast
+TARGET_NAME := mednafen_pce_fast_beehive
 
 # GIT HASH
 GIT_VERSION := " $(shell git rev-parse --short HEAD || echo unknown)"

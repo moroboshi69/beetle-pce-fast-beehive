@@ -130,6 +130,13 @@ ifeq ($(HAVE_CHD), 1)
 	endif
 
 	SOURCES_C += $(CDROM_DIR)/CDAccess_CHD.c
+	# Beehive (.hive) packs: need zstd (from libchdr's deps) and Tremor.
+	ifeq ($(NEED_TREMOR), 1)
+		FLAGS += -DHAVE_BEEHIVE
+		SOURCES_C += $(CDROM_DIR)/CDAccess_Hive.c \
+			$(CDROM_DIR)/beehive.c \
+			$(CDROM_DIR)/json_min.c
+	endif
 endif
 
 ifeq ($(NEED_TREMOR), 1)
