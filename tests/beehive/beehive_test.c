@@ -9,7 +9,9 @@
  *  - the pack and the CHD it was made from give the same table of contents and
  *    the same sectors with the same sub-channel, from the first pregap to past
  *    the lead-out: data and gaps byte for byte, audio closely (it is Ogg Vorbis);
- *  - packs for other consoles are refused with a message naming their core.
+ *  - packs for other consoles are refused with a message naming their core;
+ *  - a pack that can't be read gives a read error and a message, not a blank
+ *    sector, and a pack replaced on disk after loading is read again.
  *
  * No BIOS is needed: nothing here boots a game.
  *
@@ -29,6 +31,8 @@
 retro_log_printf_t log_cb;
 
 static int failures;
+static char last_message[256];   /* the last on-screen message, and how many */
+static int messages;
 static char fixtures[1024];
 
 #define CHECK(cond) do { if (!(cond)) { printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
@@ -103,6 +107,96 @@ static void refuses_what_isnt_a_pack(void)
    CHECK(beehive_is_hive_name("Game.HIVE") && !beehive_is_hive_name("Game.chd") && !beehive_is_hive_name("hive"));
 }
 
+/* Copies the test pack to `to`; when `damage`, its data stream's first frame
+ * header is overwritten, so no sector of the first data track decodes. */
+static bool copy_pack(const char *to, bool damage)
+{
+   static uint8_t bytes[1 << 20];
+   struct beehive hv;
+   char err[256];
+   size_t n;
+   FILE *f = fopen(fixture("test-pcecd.hive"), "rb");
+   if (!f)
+      return false;
+   n = fread(bytes, 1, sizeof(bytes), f);
+   fclose(f);
+   if (damage)
+   {
+      if (beehive_open(&hv, fixture("test-pcecd.hive"), err, sizeof(err)) != BEEHIVE_OK)
+         return false;
+      memset(bytes + hv.entries[hv.data_entry].offset, 0xEE, 4);
+      beehive_close(&hv);
+   }
+   f = fopen(to, "wb");
+   if (!f)
+      return false;
+   if (fwrite(bytes, 1, n, f) != n)
+      n = 0;
+   return fclose(f) == 0 && n > 0;
+}
+
+static bool is_sync(const uint8_t *s)
+{
+   static const uint8_t sync[12] = { 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0 };
+   return memcmp(s, sync, 12) == 0;
+}
+
+static void a_damaged_pack_gives_a_read_error(void)
+{
+   static uint8_t sector[2352 + 96];
+   const char *path = "damaged-test.hive";
+   CDAccess *cd;
+   printf("a damaged pack gives a read error, not a blank sector\n");
+   CHECK(copy_pack(path, true));
+   cd = CDAccess_Open(path, false);
+   CHECK(cd != NULL);
+   if (cd)
+   {
+      messages = 0;
+      /* sector 1 of track 2, the one the System Card checks */
+      CHECK(!cd->Read_Raw_Sector(cd, sector, 301));
+      CHECK(!is_sync(sector));
+      CHECK(messages == 1 && strstr(last_message, "may be damaged") != NULL);
+      /* said once, not for every sector */
+      CHECK(!cd->Read_Raw_Sector(cd, sector, 302));
+      CHECK(messages == 1);
+      /* the audio and the exception sector don't come from the data stream */
+      CHECK(cd->Read_Raw_Sector(cd, sector, 10));
+      CHECK(cd->Read_Raw_Sector(cd, sector, 789));
+      cd->destroy(cd);
+   }
+   remove(path);
+}
+
+static void a_pack_copied_again_is_read_again(void)
+{
+   static uint8_t sector[2352 + 96], want[2352 + 96];
+   const char *path = "replaced-test.hive", *fresh = "replaced-test.hive.new";
+   CDAccess *cd, *good;
+   printf("a pack replaced on disk after loading is read again\n");
+   CHECK(copy_pack(path, true));
+   cd = CDAccess_Open(path, false);
+   good = CDAccess_Open(fixture("test-pcecd.hive"), false);
+   CHECK(cd != NULL && good != NULL);
+   if (cd && good)
+   {
+      /* a new file in its place, as when a copy is made again */
+      CHECK(copy_pack(fresh, false));
+      remove(path);
+      CHECK(rename(fresh, path) == 0);
+      messages = 0;
+      CHECK(cd->Read_Raw_Sector(cd, sector, 301));
+      CHECK(good->Read_Raw_Sector(good, want, 301));
+      CHECK(is_sync(sector) && memcmp(sector, want, sizeof(want)) == 0);
+      CHECK(messages == 0);
+   }
+   if (cd)
+      cd->destroy(cd);
+   if (good)
+      good->destroy(good);
+   remove(path);
+}
+
 int main(int argc, char **argv)
 {
    log_cb = quiet_log;
@@ -116,11 +210,17 @@ int main(int argc, char **argv)
    same_disc_as_the_chd();
    refuses_other_consoles();
    refuses_what_isnt_a_pack();
+   a_damaged_pack_gives_a_read_error();
+   a_pack_copied_again_is_read_again();
    printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
    return failures ? 1 : 0;
 }
 
 void MDFN_DispMessage(const char *format, ...)
 {
-   (void)format;
+   va_list ap;
+   va_start(ap, format);
+   vsnprintf(last_message, sizeof(last_message), format, ap);
+   va_end(ap);
+   messages++;
 }

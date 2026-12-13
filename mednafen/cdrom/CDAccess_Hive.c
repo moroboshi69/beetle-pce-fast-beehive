@@ -31,6 +31,7 @@
 #include "../mednafen-endian.h"
 #include "../git.h"
 #include "../cdstream.h"
+#include "../mednafen.h"
 
 #include "CDAccess.h"
 #include "CDAccess_Hive.h"
@@ -84,6 +85,7 @@ typedef struct CDAccess_Hive
    ZSTD_DCtx *dctx;
 
    uint8_t  *exceptions;     /* hv.exc_count whole sectors */
+   bool      read_failed;    /* a read error was reported (once per disc) */
 } CDAccess_Hive;
 
 static uint32_t le32(const uint8_t *p)
@@ -95,6 +97,30 @@ static bool read_at(CDAccess_Hive *self, int64_t at, void *buf, int64_t n)
 {
    return filestream_seek(self->file, self->data_base + at, RETRO_VFS_SEEK_POSITION_START) == 0 &&
           filestream_read(self->file, buf, n) == n;
+}
+
+/* Reopens the pack, in case it changed on disk since it was opened (still being
+ * copied, say): the frame decoded last is read again. */
+static bool reopen_data(CDAccess_Hive *self)
+{
+   if (self->file)
+      filestream_close(self->file);
+   self->decoded = -1;
+   self->file = filestream_open(self->hv.path, RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE);
+   return self->file != NULL;
+}
+
+/* Says, once per disc, that the pack can't be read: in the log and on screen. A
+ * game then gets a read error from the drive, as from a scratched disc, rather
+ * than a blank sector it might take for real data. */
+static void report_read_error(CDAccess_Hive *self, int32_t lba)
+{
+   if (self->read_failed)
+      return;
+   self->read_failed = true;
+   log_cb(RETRO_LOG_ERROR, "Beehive: can't read sector %d of %s; the pack may be damaged or not fully copied\n",
+         (int)lba, self->hv.path);
+   MDFN_DispMessage("Can't read the disc's data: the .hive may be damaged or not fully copied");
 }
 
 /* Reads the data entry's seek table and allocates what decoding needs. */
@@ -390,8 +416,10 @@ static int32_t CDAccess_Hive_MakeSubPQ(CDAccess_Hive *self, int32_t lba, uint8_t
    return track;
 }
 
-/* A stored sector: from the data stream (or exceptions), or decoded audio. */
-static void read_stored(CDAccess_Hive *self, HIVE_TRACK *ct, uint8_t *buf, int32_t lba)
+/* A stored sector: from the data stream (or exceptions), or decoded audio. False
+ * if the data can't be read: then the sector is left without a valid header or
+ * EDC, so the drive reports a read error. */
+static bool read_stored(CDAccess_Hive *self, HIVE_TRACK *ct, uint8_t *buf, int32_t lba)
 {
    int32_t rel = lba - (ct->LBA - ct->pregap_dv);   /* index within the stored sectors */
 
@@ -401,30 +429,38 @@ static void read_stored(CDAccess_Hive *self, HIVE_TRACK *ct, uint8_t *buf, int32
       int64_t frames_read = AR_Read(ct->reader, (int64_t)rel * 588, AudioBuf, 588);
       int i;
       if (frames_read < 0 || frames_read > 588)
+      {
+         if (frames_read < 0)
+            report_read_error(self, lba);
          frames_read = 0;
+      }
       if (frames_read < 588)
          memset((uint8_t *)AudioBuf + frames_read * 2 * sizeof(int16_t), 0, (588 - frames_read) * 2 * sizeof(int16_t));
       for (i = 0; i < 588 * 2; i++)
          MDFN_en16lsb(buf + i * 2, AudioBuf[i]);
-      return;
+      return true;
    }
 
    {
       int exc = self->hv.exc_count ? find_exception(self, lba) : -1;
       uint64_t at = (uint64_t)(ct->data_at + rel) * (uint64_t)self->hv.sector_size;
+      uint32_t size = self->hv.sector_size;
+      uint8_t *to = size == 2352 ? buf : buf + 16;
       if (exc >= 0)
+      {
          memcpy(buf, self->exceptions + (size_t)exc * 2352, 2352);
-      else if (self->hv.sector_size == 2352)
-      {
-         if (!read_data(self, at, buf, 2352))
-            memset(buf, 0, 2352);
+         return true;
       }
-      else
+      /* a failed read is tried once more on the pack reopened */
+      if (!read_data(self, at, to, size) && !(reopen_data(self) && read_data(self, at, to, size)))
       {
-         if (!read_data(self, at, buf + 16, 2048))
-            memset(buf + 16, 0, 2048);
+         report_read_error(self, lba);
+         memset(buf, 0, 2352);
+         return false;
+      }
+      if (size == 2048)
          encode_mode1_sector(lba + 150, buf);
-      }
+      return true;
    }
 }
 
@@ -465,7 +501,7 @@ static bool CDAccess_Hive_Read_Raw_Sector(CDAccess *cda, uint8_t *buf, int32_t l
          encode_mode1_sector(lba + 150, buf);
    }
    else
-      read_stored(self, ct, buf, lba);
+      return read_stored(self, ct, buf, lba);
 
    return true;
 }
