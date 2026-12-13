@@ -31,7 +31,11 @@ OBJECTS = $(wildcard $(ROOT)/mednafen/cdrom/*.o $(ROOT)/mednafen/cdstream.o $(RO
 	$(ROOT)/libretro-common/streams/*.o $(ROOT)/libretro-common/vfs/vfs_implementation.o \
 	$(ROOT)/libretro-common/file/*.o $(ROOT)/libretro-common/string/*.o \
 	$(ROOT)/libretro-common/compat/*.o $(ROOT)/libretro-common/encodings/*.o \
-	$(ROOT)/libretro-common/time/*.o)
+	$(ROOT)/libretro-common/time/*.o $(ROOT)/libretro-common/lists/*.o \
+	$(ROOT)/libretro-common/memmap/*.o \
+	$(ROOT)/libretro-common/cdrom/*.o $(ROOT)/libretro-common/vfs/vfs_implementation_cdrom.o)
+# (the last two exist where the core is built with physical CD support,
+# HAVE_CDROM: Linux and Windows)
 
 all:
 	$(MAKE) -C $(ROOT) $(MAKEOVERRIDES)
