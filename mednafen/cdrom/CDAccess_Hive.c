@@ -1,3 +1,5 @@
+/* Beehive support for Beetle PCE Fast. Copyright (c) 2026 Sean B. Moore.
+   Released under the same licence as Beetle PCE Fast (see COPYING). */
 /* Beetle PCE Fast - CD access for Beehive (.hive) packs.
  *
  * Presents a PC Engine CD pack (see beehive.h) as a disc. The layout of the

@@ -1,3 +1,5 @@
+/* Beehive support for Beetle PCE Fast. Copyright (c) 2026 Sean B. Moore.
+   Released under the same licence as Beetle PCE Fast (see COPYING). */
 /***********************************************************************************
   Minimal JSON reader. See json_min.h.
  ***********************************************************************************/

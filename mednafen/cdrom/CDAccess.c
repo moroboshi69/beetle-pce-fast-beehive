@@ -1,3 +1,4 @@
+/* Modified in 2026 by Sean B. Moore: Beehive (.hive) support. */
 /* Mednafen - Multi-system Emulator
  *
  * This program is free software; you can redistribute it and/or modify

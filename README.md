@@ -23,6 +23,9 @@ Where the code is: `mednafen/cdrom/beehive.c` reads the pack's directory and man
 laid out the way `CDAccess_CHD.c` lays out a `.chd`; `cdstream_open_slice` in
 `mednafen/cdstream.c` reads each audio track as a slice of the pack.
 
+The Beehive support is by Sean B. Moore (2026) and, like the rest of the core, is under the
+GNU General Public License version 2 (`COPYING`).
+
 ----
 
 [![Build Status](https://travis-ci.org/libretro/beetle-pce-fast-libretro.svg?branch=master)](https://travis-ci.org/libretro/beetle-pce-fast-libretro)

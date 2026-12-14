@@ -1,3 +1,5 @@
+/* Beehive support for Beetle PCE Fast. Copyright (c) 2026 Sean B. Moore.
+   Released under the same licence as Beetle PCE Fast (see COPYING). */
 /* hivecmp: opens one PC Engine CD as a CD image (.chd) and as a Beehive pack
  * (.hive) through the core's CD layer, and compares what a game would see:
  * the table of contents, and every sector with its sub-channel from the first
